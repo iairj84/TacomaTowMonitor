@@ -1,5 +1,14 @@
 # Changelog
 
+- 0.9.42: Gauges are picked, not fixed. Settings → Gauges is an ordered list of
+  every channel the truck can publish — the tow set, Toyota oil pressure
+  (`22106A@700`) and the standard SAE extras (load, timing, intake/ambient air,
+  throttle, fuel level/rate, fuel trims, catalyst temp, adapter voltage) — and
+  that one list drives polling, the phone layout (first two big, rest in the
+  strip) and the car screen's first four tiles. Existing `mon_*` switches are
+  migrated on first run, and the default set is unchanged so an update does not
+  start polling extra PIDs on a slow clone.
+
 - 0.9.41: Engine oil temperature now reads on the 2GR-FKS. The truck has no oil
   sender and never answers SAE `015C`, so the oil card sat at NO DATA for good;
   the poll loop now falls back to Toyota's modelled value at `221F5C@700`

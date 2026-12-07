@@ -40,6 +40,8 @@ data class ObdUiState(
     val deviceName: String? = null,
     val demoMode: Boolean = false,
     val readings: Map<String, GaugeReading> = emptyMap(),
+    /** Driver-chosen gauge ids, in display order — one list for both screens. */
+    val gauges: List<String> = emptyList(),
     val voltage: Float? = null,
     val lastUpdateMs: Long = 0L,
     val error: String? = null,
@@ -101,18 +103,20 @@ class ObdRepository(
     fun isGentle(): Boolean = gentle
 
     /**
-     * Driver-chosen extras. Transmission pan/converter are always polled (the
-     * point of the app); everything else — coolant, oil, RPM, speed, adapter
-     * voltage — can be switched off in Settings so a slow dongle spends its
-     * time on what matters.
+     * The gauges the driver picked, in display order. This one list drives
+     * polling, the phone layout and the car tiles, so what the head unit shows
+     * cannot drift from what is actually being read.
      */
-    @Volatile private var enabled: Set<String> = setOf("coolant", "oil", "rpm", "speed", "voltage")
+    @Volatile private var selected: List<String> = GaugeCatalog.defaultIds()
 
     /** True once a real transmission candidate answered this session. */
     @Volatile private var transDetected = false
 
-    fun setMonitors(ids: Set<String>) {
-        enabled = ids.toSet()
+    fun setGauges(ids: List<String>) {
+        val clean = ids.filter { GaugeCatalog.byId(it) != null }.distinct()
+        if (clean.isEmpty()) return
+        selected = clean
+        _state.update { it.copy(gauges = clean) }
     }
 
     /**
@@ -212,25 +216,43 @@ class ObdRepository(
                 val conv = pan + 8f + Random.nextFloat() * 6f
                 val coolant = 198f + 4f * sin(t * 0.4).toFloat()
                 val rpm = 2100f + 400f * sin(t * 0.7).toFloat()
-                publishDemo(pan, conv, coolant, rpm)
+                publishDemo(pan, conv, coolant, rpm, t.toFloat())
                 delay(1_000)
             }
         }
     }
 
-    private fun publishDemo(pan: Float, conv: Float, coolant: Float, rpm: Float) {
-        val e = enabled
-        val all = mapOf(
-            "trans_pan" to gauge(TacomaPids.TRANS_PAN, pan),
-            "trans_conv" to gauge(TacomaPids.TRANS_CONVERTER, conv),
-            "coolant" to gauge(TacomaPids.COOLANT, coolant),
-            "oil" to gauge(TacomaPids.OIL, coolant + 12f),
-            "rpm" to GaugeReading("rpm", "RPM", rpm, "rpm"),
+    private fun publishDemo(pan: Float, conv: Float, coolant: Float, rpm: Float, phase: Float) {
+        val demo = mapOf(
+            "trans_pan" to pan,
+            "trans_conv" to conv,
+            "coolant" to coolant,
+            "oil" to coolant + 12f,
+            "oil_pressure" to 58f + 4f * sin(phase * 0.5f),
+            "iat" to 92f + 3f * sin(phase * 0.4f),
+            "ambient" to 78f,
+            "load" to 46f + 9f * sin(phase * 0.6f),
+            "throttle" to 24f,
+            "timing" to 19f,
+            "cat_temp" to 1100f,
+            "fuel_level" to 62f,
+            "fuel_rate" to 2.4f,
+            "stft" to 2.1f,
+            "ltft" to -1.4f,
+            "rpm" to rpm,
+            "speed" to 58f,
+            "voltage" to 13.8f,
         )
+        val readings = selected.mapNotNull { id ->
+            val item = GaugeCatalog.byId(id) ?: return@mapNotNull null
+            val v = demo[id] ?: return@mapNotNull null
+            id to gauge(item.def, v)
+        }.toMap()
         _state.update {
             it.copy(
-                readings = all.filterKeys { k -> k == "trans_pan" || k == "trans_conv" || e.contains(k) },
-                voltage = if (e.contains("voltage")) 13.8f else null,
+                readings = readings,
+                gauges = selected,
+                voltage = if (selected.contains("voltage")) demo["voltage"] else null,
                 powertrainAsleep = false,
                 lastUpdateMs = System.currentTimeMillis(),
             )
@@ -301,6 +323,7 @@ class ObdRepository(
         // DIDs this vehicle may not publish, so detection runs again.
         resetDetection()
         oilMisses = 0
+        appContext?.let { ctx -> setGauges(GaugeSelection.load(ctx)) }
         // Remembered so a dropped link can be rebuilt without the driver
         // touching anything — including after a stop, which is when a BLE
         // dongle is most likely to come back holding a dead session.
@@ -1048,7 +1071,9 @@ class ObdRepository(
             // used to resend 10 03 and re-probe all candidates, and the log
             // grew without bound. A truck that wakes up after connect is
             // covered by the 25 s re-probe instead.
-            if (!transDetected) detectTransmission(c)
+            if (!transDetected && selected.any { it == "trans_pan" || it == "trans_conv" }) {
+                detectTransmission(c)
+            }
             // BLE clones lose the odd reply. A single miss must never wipe a
             // gauge the driver is watching, so keep the last good value and
             // mark it HOLD until it goes properly stale.
@@ -1076,17 +1101,24 @@ class ObdRepository(
                 // which is what a session opened before the key went on looks
                 // like. Keep asking, politely, so starting the truck recovers
                 // on its own.
-                if (!transDetected && System.currentTimeMillis() - lastRedetect > 25_000) {
+                if (!transDetected && System.currentTimeMillis() - lastRedetect > 25_000 &&
+                    selected.any { it == "trans_pan" || it == "trans_conv" }
+                ) {
                     lastRedetect = System.currentTimeMillis()
                     try { redetectTransmission(c) } catch (_: Exception) {}
                 }
                 val out = mutableMapOf<String, GaugeReading>()
                 // Transmission definitions are whatever detection found. The
                 // extras follow the driver's Settings; trans always polls.
-                val enabledNow = enabled
-                val pollList = listOf(panDef, convDef) + listOf(
-                    TacomaPids.COOLANT, oilDef, TacomaPids.RPM, TacomaPids.SPEED,
-                ).filter { enabledNow.contains(it.id) }
+                val selectedNow = selected
+                val pollList = selectedNow.mapNotNull { id ->
+                    when (id) {
+                        "trans_pan" -> panDef
+                        "trans_conv" -> convDef
+                        "oil" -> oilDef
+                        else -> GaugeCatalog.byId(id)?.def?.takeIf { it.mode.isNotEmpty() }
+                    }
+                }
                 for (def in pollList) {
                     if (!isActive) break
                     val now0 = System.currentTimeMillis()
@@ -1141,18 +1173,24 @@ class ObdRepository(
                     // to the next one, so the card stays put as NO DATA instead
                     // of vanishing the way the hard-coded 015C used to.
                     var effective = v
-                    if (def.id == "oil") {
-                        val plausible = effective != null && effective.isFinite() &&
-                            effective > -40f && effective < 400f
-                        if (effective != null && !plausible) {
-                            // A reply that decodes to an impossible temperature
-                            // is the wrong byte, not a cold engine.
+                    if ((def.id == "oil" || def.id == "oil_pressure") && effective != null) {
+                        val plausible = effective.isFinite() && when (def.id) {
+                            // Oil temperature and oil pressure both come from
+                            // Toyota DIDs; a wrong byte reads as a plausible
+                            // number, so hold them to the physical range.
+                            "oil" -> effective > -40f && effective < 400f
+                            else -> effective in 0f..150f
+                        }
+                        if (!plausible) {
                             note(
-                                "oil: ${candidateLabel(def)} decoded to an impossible " +
-                                    "${"%.0f".format(effective)} °F — ignored",
+                                "${def.id}: ${candidateLabel(def)} decoded to an impossible " +
+                                    "${"%.1f".format(effective)} ${def.unit} — ignored",
                             )
                             effective = null
                         }
+                    }
+                    if (def.id == "oil") {
+                        val plausible = effective != null
                         if (plausible) {
                             oilMisses = 0
                         } else if (attempt.definitiveMiss || attempt.refusal != null) {
@@ -1177,10 +1215,16 @@ class ObdRepository(
                     out[def.id] = readingFor(def, effective, lastGood[def.id], now)
                     delay(if (gentle) 350 else 150) // BLE needs a beat between header flips
                 }
-                val volts = if (enabledNow.contains("voltage")) withContext(Dispatchers.IO) {
+                val volts = if (selectedNow.contains("voltage")) withContext(Dispatchers.IO) {
                     try { c.readVoltage() } catch (_: Exception) { null }
                 } else null
-                val anyPower = out.values.any { it.valueF != null }
+                // ATRV comes off the adapter's own ADC, so a pickable
+                // voltage gauge must not count as proof the truck's bus is
+                // alive — the watchdog reads that flag.
+                if (volts != null) {
+                    out["voltage"] = GaugeReading("voltage", "Adapter V", volts, "V")
+                }
+                val anyPower = out.values.any { it.pidId != "voltage" && it.valueF != null }
                 if (!transDetected && !anyPower && !asleepNoted) {
                     asleepNoted = true
                     _state.update { s ->

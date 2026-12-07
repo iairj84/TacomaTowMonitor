@@ -81,7 +81,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.tacomatow.monitor.obd.GaugeCatalog
 import com.tacomatow.monitor.obd.GaugeReading
+import com.tacomatow.monitor.obd.GaugeSelection
 import com.tacomatow.monitor.obd.ObdForegroundService
 import com.tacomatow.monitor.obd.ObdHolder
 import com.tacomatow.monitor.obd.TripSummaries
@@ -199,12 +201,10 @@ class MainActivity : ComponentActivity() {
         var vehicleCal by remember { mutableStateOf(com.tacomatow.monitor.obd.VehicleProfileStore.load(appContext).calibration) }
         var readingCal by remember { mutableStateOf(false) }
         var vehicleMsg by remember { mutableStateOf<String?>(null) }
-        var monitors by remember {
-            mutableStateOf(
-                MonitorOptions.map { it.first }.filter { prefs.getBoolean("mon_$it", true) }.toSet(),
-            )
-        }
-        LaunchedEffect(monitors) { ObdHolder.repository.setMonitors(monitors) }
+        // One ordered list: polling, the phone layout and the car tiles all
+        // follow it. Stored under gauge_order_v1, migrating the old mon_ switches.
+        var gauges by remember { mutableStateOf(GaugeSelection.load(appContext)) }
+        LaunchedEffect(gauges) { ObdHolder.repository.setGauges(gauges) }
         var autoTried by remember { mutableStateOf(false) }
         val context = LocalContext.current
 
@@ -468,11 +468,28 @@ class MainActivity : ComponentActivity() {
                     gentle = it
                     prefs.edit().putBoolean("gentle_session", it).apply()
                 },
-                monitors = monitors,
-                onToggleMonitor = { id ->
-                    val on = !monitors.contains(id)
-                    monitors = if (on) monitors + id else monitors - id
-                    prefs.edit().putBoolean("mon_$id", on).apply()
+                gauges = gauges,
+                onToggleGauge = { id ->
+                    val next = if (gauges.contains(id)) {
+                        // At least one gauge stays, or there is no dashboard.
+                        if (gauges.size > 1) gauges - id else gauges
+                    } else {
+                        gauges + id
+                    }
+                    if (next != gauges) {
+                        gauges = next
+                        GaugeSelection.save(appContext, next)
+                    }
+                },
+                onMoveGauge = { id, by ->
+                    val from = gauges.indexOf(id)
+                    val to = from + by
+                    if (from >= 0 && to in gauges.indices) {
+                        val next = gauges.toMutableList()
+                        next.add(to, next.removeAt(from))
+                        gauges = next
+                        GaugeSelection.save(appContext, next)
+                    }
                 },
                 showCheck = !checkHidden,
                 checkEnabled = checkRan,
@@ -886,7 +903,8 @@ class MainActivity : ComponentActivity() {
 
     private fun overallTowStatus(state: ObdUiState): Pair<String, String> {
         val all = state.readings.values.mapNotNull { it.status }
-        val live = state.readings.values.any { it.valueF != null }
+        // Adapter voltage is not the truck talking, so it never counts as live.
+        val live = state.readings.values.any { it.pidId != "voltage" && it.valueF != null }
         val headline = when {
             all.contains("CRIT") -> "Stop — cool down" to
                 "A temp is past its limit. Back off now, keep the engine running so the cooler keeps working."
@@ -908,9 +926,10 @@ class MainActivity : ComponentActivity() {
     private fun HeroGauge(
         g: GaugeReading?,
         title: String,
-        warnF: Float,
-        critF: Float,
+        warnF: Float?,
+        critF: Float?,
         deltaF: Float? = null,
+        unit: String = "°F",
     ) {
         val palette = LocalTowPalette.current
         val status = g?.status
@@ -969,7 +988,7 @@ class MainActivity : ComponentActivity() {
                         color = if (value == null) palette.idle else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "°F",
+                        g?.unit ?: unit,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 6.dp, bottom = 12.dp),
@@ -983,15 +1002,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                ThresholdBar(value = value, warnF = warnF, critF = critF)
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    "Mark sits where this temp is. Ease off at ${"%.0f".format(warnF)}°F, " +
-                        "stop at ${"%.0f".format(critF)}°F.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Bands and the ease-off caption only exist where a real
+                // threshold does; RPM or oil pressure gets the number alone.
+                if (warnF != null && critF != null) {
+                    Spacer(Modifier.height(4.dp))
+                    ThresholdBar(value = value, warnF = warnF, critF = critF)
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        "Mark sits where this temp is. Ease off at ${"%.0f".format(warnF)}°F, " +
+                            "stop at ${"%.0f".format(critF)}°F.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -1053,47 +1076,54 @@ class MainActivity : ComponentActivity() {
                 1.dp, MaterialTheme.colorScheme.outlineVariant,
             ),
         ) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                readings.forEachIndexed { index, g ->
-                    val accent = when (g.status) {
-                        "CRIT" -> palette.crit
-                        "WARN" -> palette.warn
-                        "HOLD", "NO DATA" -> palette.idle
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
-                    Column(
-                        Modifier.weight(1f).padding(horizontal = 14.dp),
-                    ) {
-                        Text(
-                            g.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                g.valueF?.let {
-                                    if (g.unit == "rpm") it.toInt().toString() else "%.0f".format(it)
-                                } ?: "—",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = if (g.valueF == null) palette.idle else accent,
-                            )
-                            Text(
-                                " ${g.unit}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 2.dp, start = 2.dp),
-                            )
+            // Four per row keeps each number readable however many gauges the
+            // driver picked; a short row pads its empty columns.
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                readings.chunked(4).forEach { chunk ->
+                    Row(Modifier.fillMaxWidth()) {
+                        chunk.forEachIndexed { index, g ->
+                            val accent = when (g.status) {
+                                "CRIT" -> palette.crit
+                                "WARN" -> palette.warn
+                                "HOLD", "NO DATA" -> palette.idle
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                            Column(
+                                Modifier.weight(1f).padding(horizontal = 14.dp),
+                            ) {
+                                Text(
+                                    g.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        g.valueF?.let {
+                                            if (g.unit == "rpm") it.toInt().toString() else "%.0f".format(it)
+                                        } ?: "—",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = if (g.valueF == null) palette.idle else accent,
+                                    )
+                                    Text(
+                                        " ${g.unit}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 2.dp, start = 2.dp),
+                                    )
+                                }
+                            }
+                            if (index < chunk.lastIndex) {
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(38.dp)
+                                        .align(Alignment.CenterVertically)
+                                        .background(MaterialTheme.colorScheme.outlineVariant),
+                                )
+                            }
                         }
-                    }
-                    if (index < readings.lastIndex) {
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .height(38.dp)
-                                .align(Alignment.CenterVertically)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
-                        )
+                        repeat(4 - chunk.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -1107,7 +1137,7 @@ class MainActivity : ComponentActivity() {
         val dot = when {
             state.readings.values.any { it.status == "CRIT" } -> palette.crit
             state.readings.values.any { it.status == "WARN" } -> palette.warn
-            state.connected && state.readings.values.any { it.valueF != null } -> palette.ok
+            state.connected && state.readings.values.any { it.pidId != "voltage" && it.valueF != null } -> palette.ok
             else -> palette.idle
         }
         Row(
@@ -1158,23 +1188,39 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val pan = state.readings["trans_pan"]
-        val conv = state.readings["trans_conv"]
-        if (pan == null && conv == null) {
+        val selected = state.gauges.ifEmpty { GaugeCatalog.defaultIds() }
+        // Nothing back from the truck yet: the session is waking up, not the
+        // driver having picked nothing.
+        if (state.readings.isEmpty()) {
             TransmissionWaiting(connected = state.connected, asleep = state.powertrainAsleep)
             return
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TowStatusBanner(state)
-            HeroGauge(pan, "Transmission pan", 220f, 240f)
-            val delta = if (pan?.valueF != null && conv?.valueF != null) conv.valueF - pan.valueF else null
-            HeroGauge(conv, "Converter out", 230f, 250f, deltaF = delta)
+            // The driver's order decides the layout: two big cards, the rest in
+            // the strip. Converter-out keeps its delta over pan when both show.
+            val pan = state.readings["trans_pan"]?.valueF
+            selected.take(2).forEach { id ->
+                val g = state.readings[id]
+                val item = GaugeCatalog.byId(id)
+                val delta = if (id == "trans_conv" && g?.valueF != null && pan != null) {
+                    g.valueF - pan
+                } else {
+                    null
+                }
+                HeroGauge(
+                    g = g,
+                    title = item?.label ?: id,
+                    warnF = item?.def?.warnF,
+                    critF = item?.def?.critF,
+                    deltaF = delta,
+                    unit = item?.def?.unit ?: "",
+                )
+            }
 
             // One quiet strip instead of a grid of look-alike cards.
-            val minis = listOf("coolant", "rpm", "oil", "speed")
-                .mapNotNull { state.readings[it] }
-            TelemetryStrip(minis)
+            TelemetryStrip(selected.drop(2).mapNotNull { state.readings[it] })
 
             Row(
                 Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -1187,7 +1233,10 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    state.voltage?.let { "Adapter %.1f V".format(it) } ?: "",
+                    // The strip already carries it when picked; this corner is
+                    // only for the case where it was left out.
+                    state.voltage?.takeIf { "voltage" !in selected }
+                        ?.let { "Adapter %.1f V".format(it) } ?: "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1200,21 +1249,13 @@ class MainActivity : ComponentActivity() {
      * loud: an empty gauge reads as "the app is broken", while 7F 22 31 is
      * proof the request arrived and the calibration simply has no such data.
      */
-    /** Optional channels, toggled in Settings. Pan and converter are the app itself and stay on. */
-    private val MonitorOptions = listOf(
-        "coolant" to "Coolant",
-        "oil" to "Engine oil",
-        "rpm" to "RPM",
-        "speed" to "Speed",
-        "voltage" to "Adapter voltage",
-    )
-
     @Composable
     private fun SettingsDialog(
         gentle: Boolean,
         onGentle: (Boolean) -> Unit,
-        monitors: Set<String>,
-        onToggleMonitor: (String) -> Unit,
+        gauges: List<String>,
+        onToggleGauge: (String) -> Unit,
+        onMoveGauge: (String, Int) -> Unit,
         showCheck: Boolean,
         checkEnabled: Boolean,
         onShowCheck: (Boolean) -> Unit,
@@ -1239,19 +1280,47 @@ class MainActivity : ComponentActivity() {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "Monitors",
+                        "Gauges",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Transmission pan and converter always poll — the rest is your call. " +
-                            "Switching extras off gives a slow dongle more time on what matters.",
+                        "Order is the layout: the first two are the big cards, the rest sit in the " +
+                            "strip, and the car screen draws the first four. Only selected gauges are " +
+                            "polled, so a slow dongle is not asked for numbers you never see.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    MonitorOptions.forEach { (id, label) ->
-                        SwitchRow(label, null, monitors.contains(id)) { onToggleMonitor(id) }
+                    gauges.forEachIndexed { index, id ->
+                        val item = GaugeCatalog.byId(id) ?: return@forEachIndexed
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SwitchRow(
+                                    item.label,
+                                    "${item.group} · ${item.def.unit} · ${index + 1}",
+                                    true,
+                                ) { onToggleGauge(id) }
+                            }
+                            TextButton(onClick = { onMoveGauge(id, -1) }, enabled = index > 0) {
+                                Text("↑")
+                            }
+                            TextButton(
+                                onClick = { onMoveGauge(id, 1) },
+                                enabled = index < gauges.lastIndex,
+                            ) { Text("↓") }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Add a gauge",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    GaugeCatalog.ITEMS.filter { it.def.id !in gauges }.forEach { item ->
+                        SwitchRow(item.label, "${item.group} · ${item.def.unit}", false) {
+                            onToggleGauge(item.def.id)
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(

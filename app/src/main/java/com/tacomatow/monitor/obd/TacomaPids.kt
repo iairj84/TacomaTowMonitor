@@ -90,6 +90,40 @@ object TacomaPids {
     val RPM = PidDef(id = "rpm", label = "RPM", mode = "01", pid = "0C", unit = "rpm")
     val SPEED = PidDef(id = "speed", label = "Speed", mode = "01", pid = "0D", unit = "mph")
 
+    // --- Extra selectable gauges (GaugeCatalog) -------------------------
+
+    /**
+     * Toyota Mode 22 0x106A at the PCM: engine oil pressure, 16-bit kPa.
+     * From the same OBDb Tacoma signal set as the oil temperature DID; not
+     * yet proven on this truck, so it is off by default.
+     */
+    val OIL_PRESSURE = PidDef(
+        id = "oil_pressure",
+        label = "Oil press",
+        mode = "22",
+        pid = "106A",
+        header = "700",
+        unit = "psi",
+    )
+
+    // Standard SAE J1979 extras. Cheap, functional requests: no header flip.
+    val IAT = PidDef(id = "iat", label = "Intake air", mode = "01", pid = "0F", unit = "°F")
+    val AMBIENT = PidDef(id = "ambient", label = "Ambient", mode = "01", pid = "46", unit = "°F")
+    val LOAD = PidDef(id = "load", label = "Engine load", mode = "01", pid = "04", unit = "%")
+    val THROTTLE = PidDef(id = "throttle", label = "Throttle", mode = "01", pid = "11", unit = "%")
+    val FUEL_LEVEL = PidDef(id = "fuel_level", label = "Fuel level", mode = "01", pid = "2F", unit = "%")
+    val FUEL_RATE = PidDef(id = "fuel_rate", label = "Fuel rate", mode = "01", pid = "5E", unit = "gal/h")
+    val TIMING = PidDef(id = "timing", label = "Timing", mode = "01", pid = "0E", unit = "°")
+    val STFT = PidDef(id = "stft", label = "Short trim", mode = "01", pid = "06", unit = "%")
+    val LTFT = PidDef(id = "ltft", label = "Long trim", mode = "01", pid = "08", unit = "%")
+    val CAT_TEMP = PidDef(id = "cat_temp", label = "Cat temp", mode = "01", pid = "3C", unit = "°F")
+
+    /**
+     * Adapter-side reading, not a PID: the poll loop asks ATRV instead. It
+     * lives in the catalog so it can be picked and ordered like the rest.
+     */
+    val ADAPTER_VOLTAGE = PidDef(id = "voltage", label = "Adapter V", mode = "", pid = "", unit = "V")
+
     val TOW_DASHBOARD = listOf(TRANS_PAN, TRANS_CONVERTER, COOLANT, OIL)
     val ALL = TOW_DASHBOARD + listOf(RPM, SPEED)
 
@@ -198,10 +232,18 @@ object TacomaPids {
             // here once decoded the same bytes to 14 °F that detection had
             // read as 57 °F.
             "trans_pan", "trans_conv" -> decodeTrans(def.kind ?: "1627", bytes)
-            "coolant" -> celsiusToF(a - 40)
+            "coolant", "iat", "ambient" -> celsiusToF(a - 40)
             "oil" -> celsiusToF(a - 40)
             "rpm" -> if (bytes.size < 2) null else ((a * 256f) + b) / 4f
             "speed" -> (a * 0.621371f) // km/h -> mph
+            "load", "throttle", "fuel_level" -> a * 100f / 255f
+            "fuel_rate" -> if (bytes.size < 2) null else ((a * 256f) + b) / 20f * 0.264172f
+            "timing" -> a / 2f - 64f
+            "stft" -> (a - 128) * 100f / 128f
+            "ltft" -> if (bytes.size < 2) null else ((a * 256f + b) - 32768f) * 100f / 32768f
+            "cat_temp" -> if (bytes.size < 2) null else celsiusToF(((a * 256) + b) / 10 - 40)
+            // Toyota DID 0x106A: 16-bit kPa, shown in psi.
+            "oil_pressure" -> if (bytes.size < 2) null else ((a * 256f) + b) * 10f / 128f * 0.1450377f
             else -> null
         }
     }

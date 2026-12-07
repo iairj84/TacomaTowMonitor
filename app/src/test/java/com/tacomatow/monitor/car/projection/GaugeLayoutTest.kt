@@ -52,6 +52,38 @@ class GaugeLayoutTest {
     }
 
     @Test
+    fun `car tiles follow the picked order and stop at four`() {
+        val ids = listOf("rpm", "coolant", "speed", "oil", "iat", "load")
+        val st = ObdUiState(
+            connected = true,
+            lastUpdateMs = 1_000L,
+            gauges = ids,
+            readings = ids.associateWith { id ->
+                GaugeReading(pidId = id, label = id, valueF = 150f, unit = "°F")
+            },
+        )
+        val tiles = GaugeLayout.tiles(st, Staleness.Fresh)
+        assertEquals(listOf("rpm", "coolant", "speed", "oil"), tiles.map { it.id })
+        assertEquals(listOf("RPM", "Coolant", "Speed", "Engine oil"), tiles.map { it.label })
+    }
+
+    @Test
+    fun `a gauge without thresholds draws no band`() {
+        val st = ObdUiState(
+            connected = true,
+            lastUpdateMs = 1_000L,
+            gauges = listOf("rpm"),
+            readings = mapOf(
+                "rpm" to GaugeReading(pidId = "rpm", label = "RPM", valueF = 2100f, unit = "rpm"),
+            ),
+        )
+        val tile = GaugeLayout.tiles(st, Staleness.Fresh).single()
+        assertEquals(-1f, tile.bandFraction, 0.001f)
+        assertEquals("2100", tile.value)
+        assertEquals(Tone.OK, tile.tone)
+    }
+
+    @Test
     fun `converter note carries the delta over pan`() {
         val conv = tilesFor(reading("trans_pan", 218f), reading("trans_conv", 236f))[1]
         assertEquals("+18° over pan", conv.note)

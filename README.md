@@ -8,6 +8,9 @@ ship it by default.
 **What you get**
 - Big tow-first gauges on the phone: **trans pan, converter-out, coolant, oil**
   + RPM / speed, adapter voltage, WARN/CRIT coloring, demo mode.
+- **You pick the gauges.** Settings → Gauges is an ordered list of every
+  channel the truck can publish; it drives the phone layout, the head-unit
+  tiles and what the adapter is actually asked for.
 - ELM327 over **Bluetooth Classic SPP** (OBDII / ELM327 / VGate-SPP clones)
   **and Bluetooth LE** (the plug-ins Torque shows as `odbble` — VGate iCar,
   Veepeak BLE and clones — which have no classic socket at all).
@@ -59,6 +62,23 @@ temperature. That validates scale and offset far better than any warm reading.
 - *Load.* A long climb should push converter-out clearly above pan, then let
 them converge at steady cruise. If they behave the other way round, the two
 DIDs are mapped to the wrong gauges.
+
+## Choosing gauges
+
+Settings → **Gauges** is the whole layout, not just a switch list. The order you
+put them in is the order you see them: the **first two are the big cards** on
+the phone, the rest sit in the strip four to a row, and the **car screen draws
+the first four** in its 2×2 grid. Only selected gauges are polled, so a slow
+clone is never asked for a number nobody looks at; the last one cannot be
+switched off. Existing installs keep their old switches — the `mon_*` choices
+are migrated into the new order once.
+
+Beyond the tow set, the catalog offers Toyota `22106A@700` **oil pressure**
+(kPa → psi, off until you pick it, held to a plausible range) and standard SAE
+`0104` engine load, `010E` timing, `010F` intake air, `0111` throttle, `012F`
+fuel level, `013C` catalyst temp, `0146` ambient air, `015E` fuel rate,
+`0106`/`0108` fuel trims, plus adapter voltage (`ATRV`). The list lives in
+`obd/GaugeCatalog.kt`: one entry and one decode adds another.
 
 **Tow thresholds (defaults, editable in `TacomaPids.kt`)**
 pan WARN 220 / CRIT 240 °F · converter WARN 230 / CRIT 250 °F ·

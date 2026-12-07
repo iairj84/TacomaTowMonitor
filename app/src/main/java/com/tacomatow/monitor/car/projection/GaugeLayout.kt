@@ -1,5 +1,6 @@
 package com.tacomatow.monitor.car.projection
 
+import com.tacomatow.monitor.obd.GaugeCatalog
 import com.tacomatow.monitor.obd.ObdUiState
 import com.tacomatow.monitor.obd.PidDef
 import com.tacomatow.monitor.obd.TacomaPids
@@ -88,7 +89,11 @@ object GaugeLayout {
     fun tiles(state: ObdUiState, staleness: Staleness): List<Tile> {
         val pan = state.readings["trans_pan"]?.valueF
         val current = staleness !is Staleness.Dead
-        return TacomaPids.TOW_DASHBOARD.map { def ->
+        // The driver's order, first four fit the 2×2 grid. Empty state is the
+        // pre-connect / test case: draw the app's tow defaults.
+        val ids = (state.gauges.ifEmpty { GaugeCatalog.defaultIds() })
+            .take(GaugeCatalog.MAX_CAR_TILES)
+        return ids.mapNotNull { id -> GaugeCatalog.byId(id)?.def }.map { def ->
             val reading = state.readings[def.id]
             val value = reading?.valueF
             val known = current && value != null
@@ -115,7 +120,8 @@ object GaugeLayout {
 
     fun banner(state: ObdUiState, staleness: Staleness): Banner {
         val statuses = state.readings.values.mapNotNull { it.status }
-        val live = state.readings.values.any { it.valueF != null }
+        // Adapter voltage is not the truck talking, so it never counts as live.
+        val live = state.readings.values.any { it.pidId != "voltage" && it.valueF != null }
         return when {
             statuses.contains("CRIT") -> Banner("Stop — cool down", Tone.CRIT)
             statuses.contains("WARN") -> Banner("Ease off — watch the climb", Tone.WARN)
@@ -140,7 +146,7 @@ object GaugeLayout {
         "trans_conv" -> "Converter out"
         "coolant" -> "Coolant"
         "oil" -> "Engine oil"
-        else -> id
+        else -> GaugeCatalog.carLabel(id)
     }
 
     private fun toneFor(status: String?): Tone = when (status) {

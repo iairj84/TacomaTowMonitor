@@ -1,5 +1,41 @@
 # Notes
 
+## 2026-12-07 — Pickable gauges
+
+Until 0.9.42 the layout was the app's: pan and converter were hard-wired as the
+two big cards, the strip was a fixed four, and the head-unit screen always drew
+`TOW_DASHBOARD`. Settings could only switch five extras on or off. The owner
+asked to pick the gauges instead.
+
+Design: `docs/superpowers/specs/2026-12-07-gauge-picker-design.md`. The short
+version:
+
+- `obd/GaugeCatalog.kt` is the single list. Each entry is a `PidDef` plus a
+  phone label, a group and a first-run default; `GaugeSelection` stores the
+  picked ids in display order under `gauge_order_v1` and migrates the old
+  `mon_<id>` booleans once. Unknown ids are dropped on load rather than polled.
+- `ObdRepository` publishes the order in `ObdUiState.gauges` and builds every
+  sweep from it. That is deliberate: the car screen draws from repository
+  state, so an order kept in the Activity would drift from what the truck is
+  actually reading. Transmission detection now runs only when a transmission
+  gauge is selected.
+- The phone dashboard reads the same list: first two big, the rest in the strip
+  (chunked four per row), and `HeroGauge` accepts nullable thresholds so RPM or
+  oil pressure can be a big card without a temperature band.
+- Adapter voltage is a catalog entry but not a PID: it is read with `ATRV` and
+  published as a normal reading, with two guards. It is excluded from the
+  "is the powertrain bus alive" checks (the watchdog must never treat the
+  adapter's own ADC as proof the truck answered), and the bottom-right voltage
+  label hides when the gauge is in the strip so it is not shown twice.
+- New PIDs and decodes: Toyota `22 106A @ 700` oil pressure (16-bit kPa → psi,
+  plausibility-gated to 0–150 psi like oil temperature is to -40…400 °F), and
+  SAE `0104`, `0106`, `0108`, `010E`, `010F`, `0111`, `012F`, `013C`, `0146`,
+  `015E`. Oil pressure comes from the same OBDb Tacoma signal set as the oil
+  temperature DID and is off by default: it has not been seen on this truck.
+- The car grid still holds four. A fifth selected gauge is polled and shown on
+  the phone but not in the truck, and Settings says so instead of silently
+  dropping it.
+
 ## 2026-12-07 — Engine oil temperature on the 2GR-FKS
 
 The oil card never left NO DATA. Two facts explain it:
