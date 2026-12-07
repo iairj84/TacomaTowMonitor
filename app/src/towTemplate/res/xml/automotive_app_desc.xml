@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEST RIG ONLY, merged with -PtowTemplate. A descriptor that claims
+     `template` without a verified Car App Library app is what breaks the
+     projection link, so release and plain debug builds keep the main
+     descriptor, which claims `projection` alone. -->
+<automotiveApp xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses name="projection" tools:ignore="InvalidUsesTagAttribute" />
+    <uses name="template" />
+</automotiveApp>

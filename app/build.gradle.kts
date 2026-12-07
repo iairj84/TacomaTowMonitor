@@ -34,6 +34,19 @@ android {
         buildConfig = true
     }
 
+    // Opt-in test rig: declaring the Car App Library service makes Android Auto
+    // 18.x abort the projection link at connect, so it must never be part of an
+    // ordinary build. ./gradlew assembleDebug -PtowTemplate reproduces the
+    // measurement; see docs/NOTES.md.
+    sourceSets {
+        getByName("debug") {
+            if (project.hasProperty("towTemplate")) {
+                manifest.srcFile("src/towTemplate/AndroidManifest.xml")
+                res.srcDir("src/towTemplate/res")
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
