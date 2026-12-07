@@ -237,7 +237,8 @@ policy and outside this codebase.
   initiator ends up right and Android Auto still denies the package. Uninstall,
   install once more with KingInstaller, force-stop Android Auto, then look in
   **Customize launcher**. `adb logcat | grep CAR.VALIDATOR` prints the actual
-  reason (`Package DENIED; …`).
+  reason (`Package DENIED; …`). `tools/aa-doctor.sh` prints both record fields,
+  the Android Auto version and the validator lines in one read-only pass.
 - **Poll slow:** normal — ~120 ms between PIDs + 600 ms sweep pause to keep
   the ELM bus stable with header flips.
 
