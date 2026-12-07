@@ -55,6 +55,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
     implementation("androidx.activity:activity-compose:1.9.2")
+    // aauto.aar's CarActivityHostImpl is compiled against support-v4 fragments.
+    // Jetifier rewrites those references to androidx.fragment, which nothing
+    // else in the graph pulls in — without it the host still dies on
+    // NoClassDefFoundError, just with the new class name.
+    implementation("androidx.fragment:fragment:1.8.2")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
