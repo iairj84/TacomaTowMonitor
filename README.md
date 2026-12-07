@@ -150,14 +150,25 @@ app, a factory reset), re-check step 3 and reinstall the same way.
 Mount the phone when you want the full dashboard; the car screen is the
 glanceable version of the same four numbers.
 
-**DHU test (no install record needed):** the Desktop Head Unit counts as a
-developer head unit, so it skips the installer checks entirely. Install the
-debug APK normally (`./gradlew installDebug` or Android Studio), start the
-DHU (`C:/dev` SDK → `extras` if present, else Studio's DHU launcher),
-`adb forward tcp:5277 tcp:5277`, then open *Tacoma Tow Temps* in the DHU. The
-gauge screen starts the OBD loop itself; Demo mode in the phone app is the
-quickest way to see it move, and letting Demo stop is how the `stale` path
-shows up.
+### Testing it indoors (Desktop Head Unit, no truck)
+
+The Desktop Head Unit counts as a developer head unit, so it skips the install
+record entirely — the car screen can be exercised at the desk. `adb install` is
+fine for this loop; only the truck wants KingInstaller.
+
+Once on the phone: **Settings → Connected devices → Connection preferences →
+Android Auto → tap Version 10 times → ⋮ → Developer settings → enable “Add new
+cars to Android Auto”**, then **⋮ → Start head unit server** (that last one each
+session). Phone plugged in and unlocked, then from this folder:
+
+```bash
+tools/dhu.sh            # build + adb install + port forward + DHU + frame grab
+```
+
+The frame lands in `build/dhu/dhu.png`, and the script prints the DHU log plus
+the phone's last crash. Open *Tacoma Tow Temps* in the DHU window. Demo mode in
+the phone app is the quickest way to see the gauges move; letting Demo stop is
+how the `stale` path shows up.
 If you want a pixel mirror of the phone instead, that's a separate
 screen-mirroring-app path (Fermata / Screen2Auto style), outside Play
 policy and outside this codebase.

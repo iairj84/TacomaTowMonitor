@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-07: Added `tools/dhu.sh` and `tools/dhu-shot.ps1` so the car screen can be tested at the desk: build, install over adb, forward 5277, start the Desktop Head Unit and grab a frame, with the phone's crash buffer printed after. `adb install` is deliberate for this loop — the DHU skips the installer-record gate; the truck still needs KingInstaller.
+
 - 2026-12-07: One Android Auto entry instead of two. The Car App Library template service was still declared, so the truck listed both "Tacoma Tow Monitor" (host-rendered pane) and "Tacoma Tow Temps" (projection gauges); a template cannot render on a real head unit, so it is no longer declared and only the projection screen remains. The template classes stay in the tree, unregistered.
 
 - 2026-12-07: The phone's **Tow mode** button now says what it is missing. With Bluetooth permission denied it used to start the service anyway — which either crashed the process (0.9.36) or quietly stopped itself (0.9.37). It now checks first, shows a notice with the Settings path, re-asks for the permission, and only starts the service when it can actually keep a foreground slot.
