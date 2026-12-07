@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-07: One Android Auto entry instead of two. The Car App Library template service was still declared, so the truck listed both "Tacoma Tow Monitor" (host-rendered pane) and "Tacoma Tow Temps" (projection gauges); a template cannot render on a real head unit, so it is no longer declared and only the projection screen remains. The template classes stay in the tree, unregistered.
+
 - 2026-12-07: The phone's **Tow mode** button now says what it is missing. With Bluetooth permission denied it used to start the service anyway — which either crashed the process (0.9.36) or quietly stopped itself (0.9.37). It now checks first, shows a notice with the Settings path, re-asks for the permission, and only starts the service when it can actually keep a foreground slot.
 
 - 2026-12-07: Fixed the crash behind Android Auto's "Tacoma Tow Monitor has encountered an unexpected error". The head-unit screen started the tow foreground service before any Bluetooth runtime permission existed, `startForeground` threw `SecurityException` for the `connectedDevice` type on API 34+, and the app process died — taking the phone dashboard with it. The screen now checks the permission first and tells the driver to open the app, and the service gives up its own foreground slot instead of throwing, so a missing permission can never kill the process again. Reproduced on an API 34 emulator before and after.

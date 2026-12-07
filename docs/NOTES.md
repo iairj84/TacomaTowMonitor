@@ -45,6 +45,12 @@ Things learned doing it:
   AA had already admitted the app. The phone's **Tow mode** button got the same
   check on the way in: with no permission it now names what is missing and
   re-asks, instead of starting a service that either crashes or gives up.
+- Two launcher entries on the truck (0.9.39): "Tacoma Tow Monitor" was the
+  template `CarAppService` and "Tacoma Tow Temps" the projection service. Both
+  were declared on purpose for DHU testing, but a real head unit offers both
+  and only the projection one can render, so the template service is no longer
+  registered and the descriptor declares `projection` alone. `TacomaCarAppService`
+  and `TowStatusScreen` are now dead code; deleting them is a separate change.
 - The updater only reports. `check()` reads the latest release and the card
   offers the release page; `download()`, `install()`, `parseSha256()` and
   `sha256Hex()` are gone with the three hash tests, `REQUEST_INSTALL_PACKAGES`

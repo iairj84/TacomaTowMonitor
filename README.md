@@ -91,16 +91,15 @@ open in Studio and Run; that produces the APK.
 
 ## Android Auto — what actually appears in the truck (please read)
 
-Two car entry points ship in one APK, and only one of them can appear on a
-real head unit:
+One car entry point ships now: **the gauge screen** (`car/projection/`) draws
+the four tow temps itself, on a Canvas, as a *projection* app. That is the only
+kind that can appear in the truck.
 
-- **The gauge screen** (`car/projection/`) draws the four tow temps itself,
-  on a Canvas, as a *projection* app. This is the one that works in the
-  truck.
-- **The template pane** (`car/TowStatusScreen.kt`) is a host-rendered
-  `PaneTemplate` with the same numbers as text rows. Android Auto only
-  admits it on a *developer* head unit such as the Desktop Head Unit —
-  never on the truck.
+The host-rendered template pane (`car/TowStatusScreen.kt`) used to be declared
+alongside it. Because both were registered, Android Auto listed the app twice —
+"Tacoma Tow Monitor" (template) and "Tacoma Tow Temps" (projection) — and a
+template cannot render on a real head unit, so only the projection service is
+declared now. The template classes stay in the tree, unregistered.
 
 ### Why the "Unknown sources" switch does nothing
 

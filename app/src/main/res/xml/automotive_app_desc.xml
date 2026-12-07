@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Car App Library descriptor. Capability is checked per app type, so both
-     roots live here:
-       template   — the host-rendered Pane (car/TowStatusScreen.kt)
-       projection — our own drawn gauges (car/projection/), the one that
-                    actually appears on a head unit.
+<!-- Car App Library descriptor. Only `projection` is declared: our own drawn
+     gauges (car/projection/), which is the one that can appear on a head unit.
+     The template root is gone with its service — declaring both made Android
+     Auto list this app twice.
 
      tools:ignore is needed because `projection` is not in the modern schema
      the linter knows; Android Auto still validates it. -->
 <automotiveApp xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses name="template" />
     <uses name="projection" tools:ignore="InvalidUsesTagAttribute" />
 </automotiveApp>

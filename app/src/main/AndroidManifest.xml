@@ -59,25 +59,11 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- ======== Android Auto (Car App Library) ========
-             Category IOT is the closest supported fit for "dongle sensor
-             readout", but Google does NOT offer a vehicle-health / OBD /
-             custom-gauge category. Expect Play review to reject a public
-             listing; this target is for YOUR truck via internal testing +
-             the Desktop Head Unit (DHU). Full gauges stay on the phone;
-             the car screen gets slow-refresh text rows only.
-             See README "Android Auto — honest limits". -->
-        <service
-            android:name=".car.TacomaCarAppService"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.IOT" />
-            </intent-filter>
-            <meta-data
-                android:name="androidx.car.app.minCarApiLevel"
-                android:value="${carAppMinCarApiLevel}" />
-        </service>
+        <!-- The Car App Library template service is deliberately NOT declared:
+             a TEMPLATE app cannot render on a real head unit, and declaring it
+             made Android Auto list this app twice ("Tacoma Tow Monitor" and
+             "Tacoma Tow Temps") where only the projection screen can work.
+             car/TacomaCarAppService.kt stays in the tree unused. -->
 
         <!-- The descriptor Android Auto reads for every app type, template and
              projection alike. The androidx.car.app.metadata entry below is the
