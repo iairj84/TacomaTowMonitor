@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import com.tacomatow.monitor.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class ObdForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collectJob: Job? = null
 
+    @Volatile private var foregroundDenied = false
     @Volatile private var latched: TowAlarm.Level = TowAlarm.Level.NORMAL
     @Volatile private var silencedUntil = 0L
     @Volatile private var lastOngoingAt = 0L
@@ -62,7 +64,7 @@ class ObdForegroundService : Service() {
             }
             mgr.createNotificationChannel(alarm)
         }
-        promote(
+        val promoted = promote(
             Notification.Builder(this, CHANNEL)
                 .setContentTitle("Tacoma Tow Monitor")
                 .setContentText("Reading trans temps from ELM327…")
@@ -71,6 +73,9 @@ class ObdForegroundService : Service() {
                 .setOngoing(true)
                 .build(),
         )
+        // No foreground slot means no service: polling in the background would
+        // be killed anyway, and an exception here is fatal to the whole process.
+        if (!promoted) return
         collectJob = scope.launch {
             ObdHolder.repository.state.collect { s ->
                 val panF = s.readings["trans_pan"]?.valueF
@@ -119,6 +124,7 @@ class ObdForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (foregroundDenied) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_SILENCE -> {
                 silencedUntil = System.currentTimeMillis() + TowAlarm.SILENCE_MS
@@ -147,7 +153,17 @@ class ObdForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun promote(note: Notification) {
+    /**
+     * Claims the foreground slot, and reports whether the service can live.
+     *
+     * On API 34+ a `connectedDevice` service is refused when no Bluetooth
+     * runtime permission has been granted yet, and `startForeground` throws
+     * [SecurityException] inside `onCreate` — which kills the process, so the
+     * phone app and the head-unit screen die together. A fresh install that is
+     * first opened from the car hits exactly that. Fail quietly instead: stop,
+     * and let the screen tell the driver to open the app once.
+     */
+    private fun promote(note: Notification): Boolean = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 ONGOING_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
@@ -155,6 +171,12 @@ class ObdForegroundService : Service() {
         } else {
             startForeground(ONGOING_ID, note)
         }
+        true
+    } catch (e: SecurityException) {
+        foregroundDenied = true
+        Log.w(TAG, "No foreground slot for the tow poll: ${e.message}")
+        stopSelf()
+        false
     }
 
     private fun openApp(): PendingIntent {
@@ -240,6 +262,7 @@ class ObdForegroundService : Service() {
     }
 
     companion object {
+        const val TAG = "ObdForeground"
         const val CHANNEL = "obd_tow"
         const val ALARM_CHANNEL = "tow_alarm"
         const val ONGOING_ID = 1

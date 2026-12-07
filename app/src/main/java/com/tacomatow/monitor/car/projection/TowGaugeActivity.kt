@@ -84,6 +84,17 @@ class TowGaugeActivity : CarActivity() {
         val state = repository.state.value
         if (state.connected || state.demoMode) return
 
+        // A connectedDevice foreground service throws inside startForeground
+        // when no Bluetooth runtime permission has been granted yet, and that
+        // kills the process on the phone and the head unit together. A fresh
+        // install first opened from the car is exactly that case, so do not
+        // start a service that cannot live — the banner tells the driver to
+        // open the phone app once.
+        if (!bluetoothAllowed()) {
+            Log.w(TAG, "No Bluetooth permission yet; open the phone app once")
+            return
+        }
+
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         try {
             startForegroundService(Intent(this, ObdForegroundService::class.java))

@@ -136,7 +136,9 @@ and the app never appears. `pm set-installer` cannot repair it on Android
 4. Android Auto → **Customize launcher** now lists *Tacoma Tow Temps*. That
    is the proof, and it needs no car.
 5. Plug into the truck and open it. It starts the OBD loop itself, so the
-   phone can stay in your pocket.
+   phone can stay in your pocket. **The first time, open the phone app once and
+   tap Allow** on the Bluetooth prompt — the head unit cannot ask for you, and
+   without it the screen can only say "not connected".
 
 ### The update rule
 
@@ -181,6 +183,10 @@ policy and outside this codebase.
   trucks never supported these PIDs.
 - **Oil always NO DATA:** normal on the 2GR-FKS. The app keeps the row so you
   know it checked.
+- **AA says "Tacoma Tow Monitor has encountered an unexpected error":** fixed
+  in 0.9.37, where the tow service crashed the process when Bluetooth had never
+  been granted. Reinstall through KingInstaller, then open the phone app once
+  and allow Bluetooth before using the head unit.
 - **AA icon missing in the car:** `unknown sources` never helps here. Check the
   install record (`dumpsys package … | grep installer`) reads Play Store /
   Package Installer, then reinstall with KingInstaller. Verify in the DHU first.

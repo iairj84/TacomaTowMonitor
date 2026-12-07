@@ -31,6 +31,18 @@ Things learned doing it:
 - The `car_started_loop` flag went before release: the activity never stops the
   service, so nothing read it. The design doc's "only stop what we started"
   rule (§13) is now satisfied by the activity not stopping anything at all.
+- Crash on the truck's head unit (0.9.36): AA drew its "unexpected error"
+  card and the phone app died at the same time, because both are one process.
+  `TowGaugeActivity` started the tow service on plug-in before any Bluetooth
+  runtime permission existed; on API 34+ a `connectedDevice` service is refused
+  without one and `startForeground` throws `SecurityException` **inside
+  `onCreate`**, which is fatal to the process. Reproduced by revoking
+  `BLUETOOTH_CONNECT` on the API 34 emulator and starting the service: the
+  crash buffer names `ObdForegroundService.promote` → `onCreate`. Fix is two
+  guards — the screen checks `bluetoothAllowed()` before starting anything, and
+  `promote()` catches the refusal, stops itself and reports false so `onCreate`
+  returns instead of throwing. Nothing about the install record was involved:
+  AA had already admitted the app.
 - The updater only reports. `check()` reads the latest release and the card
   offers the release page; `download()`, `install()`, `parseSha256()` and
   `sha256Hex()` are gone with the three hash tests, `REQUEST_INSTALL_PACKAGES`
