@@ -101,6 +101,20 @@ alongside it. Because both were registered, Android Auto listed the app twice �
 template cannot render on a real head unit, so only the projection service is
 declared now. The template classes stay in the tree, unregistered.
 
+### Why it can't sit beside Maps
+
+A projection app owns the whole display; Android Auto gives it no pane. The two
+surfaces that share the screen are the **media card** — one visible session at a
+
+time, taken by whatever is playing — and the **third dashboard tile**, which
+belongs to Car App Library apps. AA registers those only when the install record
+says the Play Store, so a sideloaded template build never appears at all:
+measured on AA 18.2 at 800×480, the host's template-app enumeration lists Home
+Assistant, IFTTT, Teams and Screen on Auto but never this app. Details in
+`docs/NOTES.md`. The template code can still be built for that experiment with
+`./gradlew assembleDebug -PtowTemplate`. That build still projects fine, it just
+adds an entry AA ignores, so there is nothing to gain by installing it.
+
 ### Why the "Unknown sources" switch does nothing
 
 Android Auto classifies every car component by type, and that developer
@@ -156,14 +170,23 @@ The Desktop Head Unit counts as a developer head unit, so it skips the install
 record entirely — the car screen can be exercised at the desk. `adb install` is
 fine for this loop; only the truck wants KingInstaller.
 
-Once on the phone: **Settings → Connected devices → Connection preferences →
-Android Auto → tap Version 10 times → ⋮ → Developer settings → enable “Add new
-cars to Android Auto”**, then **⋮ → Start head unit server** (that last one each
-session). Phone plugged in and unlocked, then from this folder:
+Once on the phone: **Settings → Connected devices → Android Auto → tap Version
+10 times → ⋮ → Developer settings → enable “Add new cars to Android Auto”**. The
+phone must be **unlocked**.
+
+Android Auto 18.x **removed the “Start head unit server” item** (its
+`DeveloperHeadUnitNetworkService` is still in the APK but not exported), so the
+ADB tunnel has nothing to connect to. Use USB accessory mode instead, which
+needs no server:
 
 ```bash
-tools/dhu.sh            # build + adb install + port forward + DHU + frame grab
+tools/dhu.sh --usb      # build + adb install + USB DHU + frame grab
 ```
+
+USB mode hands the cable to the DHU, so adb drops off USB for the duration;
+install over wireless adb if you need it at the same time. It also needs a
+WinUSB driver bound to the phone's accessory interface (Zadig); without one the
+DHU logs `Couldn't find/access compatible USB device` and gives up.
 
 The frame lands in `build/dhu/dhu.png`, and the script prints the DHU log plus
 the phone's last crash. Open *Tacoma Tow Temps* in the DHU window. Demo mode in

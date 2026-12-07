@@ -224,3 +224,86 @@ Decisions:
   now Diagnostics → Advanced → "Open customize explorer (read-only)".
 - `docs/superpowers/specs/write-path.md` is marked retired; the mapping
   table in it stays as the record of what was observed.
+
+## No third card: AA ignores sideloaded template apps (2026-12-07)
+
+Question: can the tow temps sit beside Maps, the way a music app does?
+Answer: not with this app, and not with a templated one from a sideload.
+
+Two routes were ruled out by measurement on the DHU, AA 18.2, 800x480 —
+the Tacoma head unit's resolution.
+
+1. **Media card.** AA shows one media card; newer builds let you swipe between
+   *active* sessions but still show one. Music playing takes the card, so temps
+   would be hidden behind a swipe. It is an either/or slot, not a second pane.
+2. **Templated app** (`app/src/towTemplate/`, opt-in with `-PtowTemplate`). The
+   third dashboard tile belongs to Car App Library apps, and AA 18.2 simply
+   never registers ours:
+   - `GH.AppIconFactory` enumerates the template apps it knows — Home Assistant,
+     IFTTT, Teams, `idv.lzn.screenonauto` — and `TacomaCarAppService` is not among
+     them anywhere in a full session log.
+   - No `CarAppService` resolution for `com.tacomatow.monitor.debug` appears at
+     all, with either no category or `androidx.car.app.category.IOT`.
+   - The host does hand template apps an 800x400 virtual display on an 800x480
+     screen, i.e. a pane, not a tile beside Maps.
+
+That matches the SDK's own rule: Car App Library apps are installer-verified,
+and sideloading (adb or KingInstaller) does not satisfy it. A Play listing would
+be the only way in, which is out of scope for a pet project.
+
+So the rig stays in `app/src/towTemplate/` as a measurement, **not** as a
+shipping path, and it is merged only with `-PtowTemplate`. The template build
+itself connects fine — the projection link and the gauge screen still work with
+it installed, AA simply never lists the template app.
+
+Separately, the DHU does not survive back-to-back sessions on this PC: after a
+session ends, the next connect dies with `Out of sync with phone` / `-251` until
+the USB cable is unplugged and replugged. That red herring cost a handful of
+runs — it looks exactly like "the app broke AA" but is the phone's stale
+accessory state. Also: run exactly one DHU instance; two fight over the cable
+and produce the same errors.
+
+Also seen while testing: `idv.lzn.screenonauto` (Screen on Auto) is installed on
+the phone. That is the screen-mirroring route — the phone's own gauge, mirrored
+onto the head unit. It still takes the whole display, so it does not solve
+"beside Maps" either.
+
+## The projection crash, solved (2026-12-07)
+
+The crash buffer on the Pixel 8 had it the whole time:
+
+```
+FATAL EXCEPTION: main
+Process: com.tacomatow.monitor.debug
+java.lang.NoClassDefFoundError: Failed resolution of: Landroid/support/v4/app/FragmentManager;
+    at com.google.android.gms.car.e.<clinit>
+    at com.google.android.gms.car.internal.CarActivityHostImpl.T
+    at com.google.android.gms.car.internal.CarActivityHostImpl.y
+```
+
+The 2018 `aauto.aar` was built against the old support library, not AndroidX.
+Eight classes in it name `android.support.v4.*` (fragments, `NotificationCompat`,
+`SimpleArrayMap`, `ContextCompat`, `LoaderManager`), and the host loads
+`FragmentManager` at class-init, before our code runs — so the process died on a
+head unit no matter what the activity did. Nothing to do with the service being
+in another process or with install records; the earlier symptoms ("one entry
+errors, the other kills the phone app") were this.
+
+Fix, and why both halves are needed:
+- `android.enableJetifier=true` rewrites the AAR's support-v4 references to
+  `androidx.fragment`/`androidx.core`. AGP then logs
+  `No mapping for: android/support/car/CarNotConnectedException` — harmless,
+  that package has no AndroidX twin and is only referenced in error paths.
+- `androidx.fragment:fragment:1.8.2` — Jetifier renames references, it does not
+  supply classes, and nothing else in the graph pulls fragments in. Without it
+  the NoClassDefFoundError simply changes name.
+
+The `android/support/v4/app/INotificationSideChannel` and
+`android/support/v4/media/*` strings still in the dex are AndroidX's own
+compat classes kept under legacy names for binder/parcel compatibility. Not gaps.
+
+Android Auto 18.2 note: it still ships `DynamicApiFactory`, `CarActivityHostImpl`
+and `newCarActivityServiceProxy`, so the projection API is alive; it no longer
+offers "Start head unit server" (`DeveloperHeadUnitNetworkService` is in the APK,
+unexported), so the Desktop Head Unit has to use USB accessory mode instead of
+the ADB tunnel.
