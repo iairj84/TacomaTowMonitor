@@ -1,5 +1,13 @@
 # Changelog
 
+- 0.9.41: Engine oil temperature now reads on the 2GR-FKS. The truck has no oil
+  sender and never answers SAE `015C`, so the oil card sat at NO DATA for good;
+  the poll loop now falls back to Toyota's modelled value at `221F5C@700`
+  (OBDb's 2013-2023 Tacoma signal set) and then ScanGauge's published
+  `2210F6@700`, rejects a decode outside -40…400 °F instead of drawing it, and
+  keeps the card on screen as NO DATA if every request goes unanswered. Demo
+  mode shows the oil gauge too.
+
 - 2026-12-07: Added `tools/aa-doctor.sh`: one read-only adb pass that prints the phone's Android Auto version, both install-record fields for the app and the `CAR.VALIDATOR` decisions, so "no entry in Android Auto" is reported with evidence instead of guesses. Checked on the API 34 emulator: an `adb install` there records `installerPackageName=null` / `initiatingPackageName=com.android.shell`, which Android Auto denies.
 - 2026-12-07: Documented the half-record trap behind "installed it with KingInstaller and there is still no Tacoma entry in Android Auto": installing over the `adb` build from the DHU loop keeps `installerPackageName` at `com.android.shell`, so only the initiator is repaired and Android Auto still denies the package. Uninstall first, install fresh with KingInstaller, force-stop Android Auto, then check Customize launcher; `adb logcat | grep CAR.VALIDATOR` names the failed check.
 - 2026-12-07: measured the "temps beside Maps" question on the DHU (AA 18.2, 800×480). No third card: AA never registers a sideloaded Car App Library service (not in `GH.AppIconFactory`'s template-app list, no `CarAppService` resolution for our package), and the media slot is single-occupancy. Rig kept opt-in as `./gradlew assembleDebug -PtowTemplate`; findings in `docs/NOTES.md`.

@@ -178,7 +178,7 @@ object GaugeLayout {
         staleness: Staleness,
     ): String {
         if (status == "NO DATA") {
-            return if (def.id == "oil") "no data · 2GR-FKS often silent" else "no data"
+            return if (def.id == "oil") "no data · no oil PID answered" else "no data"
         }
         if (status == "CRIT") return "stop ${def.critF?.let { "%.0f".format(it) } ?: ""}".trim()
         if (status == "WARN") return "ease off ${def.warnF?.let { "%.0f".format(it) } ?: ""}".trim()

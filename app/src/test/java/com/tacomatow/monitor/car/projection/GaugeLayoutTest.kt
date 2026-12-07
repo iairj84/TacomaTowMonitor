@@ -48,7 +48,7 @@ class GaugeLayoutTest {
         assertEquals("—", oil.value)
         assertEquals(Tone.IDLE, oil.tone)
         assertTrue(oil.note.contains("no data"))
-        assertTrue(oil.note.contains("2GR-FKS"))
+        assertTrue(oil.note.contains("no oil PID"))
     }
 
     @Test

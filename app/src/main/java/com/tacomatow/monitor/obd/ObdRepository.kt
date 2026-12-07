@@ -177,6 +177,13 @@ class ObdRepository(
         job?.cancelAndJoin()
     }
 
+    /**
+     * Which [TacomaPids.OIL_CANDIDATES] entry the loop is reading, and how many
+     * consecutive misses it has had. 015C is silent on the 2GR-FKS, so two
+     * clean misses move to the Toyota Mode 22 request that does answer.
+     */
+    private var oilCandidate = 0
+    private var oilDef: PidDef = TacomaPids.OIL
     private var oilMisses = 0
     private var logFile: File? = null
     private var logDir: File? = null
@@ -217,7 +224,7 @@ class ObdRepository(
             "trans_pan" to gauge(TacomaPids.TRANS_PAN, pan),
             "trans_conv" to gauge(TacomaPids.TRANS_CONVERTER, conv),
             "coolant" to gauge(TacomaPids.COOLANT, coolant),
-            "oil" to GaugeReading("oil", "Engine Oil", null, "°F", "NO DATA"),
+            "oil" to gauge(TacomaPids.OIL, coolant + 12f),
             "rpm" to GaugeReading("rpm", "RPM", rpm, "rpm"),
         )
         _state.update {
@@ -1027,6 +1034,9 @@ class ObdRepository(
         transDetected = false
         panDef = TacomaPids.TRANS_PAN
         convDef = TacomaPids.TRANS_CONVERTER
+        oilCandidate = 0
+        oilDef = TacomaPids.OIL
+        oilMisses = 0
         detectLog.clear()
     }
 
@@ -1075,7 +1085,7 @@ class ObdRepository(
                 // extras follow the driver's Settings; trans always polls.
                 val enabledNow = enabled
                 val pollList = listOf(panDef, convDef) + listOf(
-                    TacomaPids.COOLANT, TacomaPids.OIL, TacomaPids.RPM, TacomaPids.SPEED,
+                    TacomaPids.COOLANT, oilDef, TacomaPids.RPM, TacomaPids.SPEED,
                 ).filter { enabledNow.contains(it.id) }
                 for (def in pollList) {
                     if (!isActive) break
@@ -1125,14 +1135,46 @@ class ObdRepository(
                         refusalMap.remove(def.id)
                     }
                     val now = System.currentTimeMillis()
-                    if (v != null) lastGood[def.id] = v to now
-                    // Engine oil temp is simply absent on most 2GR-FKS ECUs;
-                    // stop showing a dead card once that is established.
+                    // The 2GR-FKS has no oil temperature sender and does not
+                    // answer SAE 015C; its PCM publishes a modelled value on
+                    // Toyota Mode 22 DIDs. Two clean misses on a candidate move
+                    // to the next one, so the card stays put as NO DATA instead
+                    // of vanishing the way the hard-coded 015C used to.
+                    var effective = v
                     if (def.id == "oil") {
-                        if (v == null) oilMisses++ else oilMisses = 0
-                        if (oilMisses >= 2) continue
+                        val plausible = effective != null && effective.isFinite() &&
+                            effective > -40f && effective < 400f
+                        if (effective != null && !plausible) {
+                            // A reply that decodes to an impossible temperature
+                            // is the wrong byte, not a cold engine.
+                            note(
+                                "oil: ${candidateLabel(def)} decoded to an impossible " +
+                                    "${"%.0f".format(effective)} °F — ignored",
+                            )
+                            effective = null
+                        }
+                        if (plausible) {
+                            oilMisses = 0
+                        } else if (attempt.definitiveMiss || attempt.refusal != null) {
+                            oilMisses++
+                            if (oilMisses >= 2 && oilCandidate < TacomaPids.OIL_CANDIDATES.lastIndex) {
+                                val missedDef = def
+                                oilCandidate++
+                                oilDef = TacomaPids.OIL_CANDIDATES[oilCandidate]
+                                oilMisses = 0
+                                misses.remove("oil")
+                                parkedUntil.remove("oil")
+                                refusalMap.remove("oil")
+                                note(
+                                    "oil: ${candidateLabel(missedDef)} answered nothing — " +
+                                        "trying ${candidateLabel(oilDef)}",
+                                )
+                                continue
+                            }
+                        }
                     }
-                    out[def.id] = readingFor(def, v, lastGood[def.id], now)
+                    if (effective != null) lastGood[def.id] = effective to now
+                    out[def.id] = readingFor(def, effective, lastGood[def.id], now)
                     delay(if (gentle) 350 else 150) // BLE needs a beat between header flips
                 }
                 val volts = if (enabledNow.contains("voltage")) withContext(Dispatchers.IO) {
@@ -1288,6 +1330,10 @@ class ObdRepository(
             if (!c.isConnected()) _state.update { it.copy(connected = false) }
         }
     }
+
+    /** "221F5C@700" — how the adapter log names an oil probe. */
+    private fun candidateLabel(def: PidDef): String =
+        TacomaPids.command(def) + "@" + (def.header ?: "functional")
 
     private fun readingFor(
         def: PidDef,

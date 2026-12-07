@@ -1,5 +1,36 @@
 # Notes
 
+## 2026-12-07 — Engine oil temperature on the 2GR-FKS
+
+The oil card never left NO DATA. Two facts explain it:
+
+- The 2GR-FKS has no oil temperature sender. Toyota's own service data calls
+  the parameter "Engine oil temperature (estimated …)", and TacomaWorld owners
+  who pulled the engine spec confirm there is no sensor. The PCM models it.
+- The PCM does not answer SAE mode 01 PID `5C`, which is the only request the
+  app made. Two clean misses then removed the card entirely, so the gauge looked
+  broken rather than unsupported.
+
+Where the value actually lives — both 11-bit header `700` (PCM, reply `708`),
+both reporting `A-40` °C in the first byte after the echo, so the existing
+`oil` decode needed no change:
+
+- OBDb `Toyota-Tacoma` (`signalsets/v3/default.json`): `22 1F5C` → "Engine oil
+  temperature, variation 2", offset 0, add `-40`, year filter 2013-2023.
+- ScanGauge's public X-Gauge "Engine Oil Temperature (°F) 2015+ 3.5L": TXD
+  `07002210F6`, MTH `00090005FFD8`, i.e. °F = A*9/5 − 40 — the same byte and the
+  same formula, from a second independent publisher.
+
+So `TacomaPids.OIL_CANDIDATES` is `015C` → `221F5C@700` → `2210F6@700`, and the
+poll loop advances one step after two definitive misses. A decode outside
+-40…400 °F is logged and ignored: the wrong byte in a reply is not a cold
+engine, and a tow gauge must never show a plausible-looking guess. Each probe
+transition writes an `oil:` line to the adapter log, so a blank card on a
+working dongle still names what was tried.
+
+Nothing here is a vendor table or a write: both requests are published by the
+sources above and only read the PCM.
+
 ## 2026-12-07 — Projection gauges built
 
 What shipped: `car/projection/` — `TowGaugeActivity` (a legacy `CarActivity`)

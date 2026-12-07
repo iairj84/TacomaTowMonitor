@@ -31,7 +31,7 @@ ship it by default.
 | Trans pan | `221627` | `701` | `(A*459/255)+(B*1.6/255)-40` (°F) | Owner-verified on 2016+ Tacoma V6 A/T |
 | Converter-out | `221628` | `701` | same as above (°F) | Runs hotter than pan under load |
 | Coolant | `0105` | default | `A-40` (°C) → °F | Standard SAE |
-| Engine oil | `015C` | default | `A-40` (°C) → °F | Standard SAE; **often NO DATA on the 2GR-FKS** — app shows "NO DATA", not junk |
+| Engine oil | `015C` → `221F5C` → `2210F6` | default → `700` | `A-40` (°C) → °F | The 2GR-FKS has no oil sender and ignores `015C`; the app falls back to Toyota's modelled oil temperature at header `700`, and only says NO DATA if neither DID answers |
 | RPM / speed | `010C` / `010D` | default | `(A*256+B)/4`, `A` km/h → mph | Standard SAE |
 
 These trans PIDs are community-verified (TacomaWorld Torque thread), not a
@@ -62,8 +62,8 @@ DIDs are mapped to the wrong gauges.
 
 **Tow thresholds (defaults, editable in `TacomaPids.kt`)**
 pan WARN 220 / CRIT 240 °F · converter WARN 230 / CRIT 250 °F ·
-coolant WARN 223 / CRIT 235 °F. Rule of thumb: pan past 220 back off,
-past 240 stop and cool with the engine running.
+coolant WARN 223 / CRIT 235 °F · oil WARN 250 / CRIT 270 °F. Rule of thumb:
+pan past 220 back off, past 240 stop and cool with the engine running.
 
 ## Build & run (you have everything on this machine)
 
@@ -222,8 +222,12 @@ policy and outside this codebase.
 - **Trans shows NO DATA but coolant works:** header/ECU mismatch. Confirm the
   dongle answers `AT SH 701` + `221627` in a terminal app; some 4-cyl / manual
   trucks never supported these PIDs.
-- **Oil always NO DATA:** normal on the 2GR-FKS. The app keeps the row so you
-  know it checked.
+- **Oil always NO DATA:** the 2GR-FKS has no oil temperature sender and
+  ignores the standard `015C`, so the app walks Toyota's Mode 22 requests
+  (`221F5C@700`, then `2210F6@700`) and only says NO DATA when none answer. If
+  it stays blank on a working adapter, share the adapter log — the `oil:` lines
+  name each candidate it tried, and a reply that decodes to an impossible
+  temperature is logged and ignored rather than drawn.
 - **AA says "Tacoma Tow Monitor has encountered an unexpected error":** fixed
   in 0.9.37, where the tow service crashed the process when Bluetooth had never
   been granted. Reinstall through KingInstaller, then open the phone app once

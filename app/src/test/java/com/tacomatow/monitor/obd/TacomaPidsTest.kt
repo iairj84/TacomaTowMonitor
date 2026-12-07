@@ -18,6 +18,27 @@ class TacomaPidsTest {
     }
 
     @Test
+    fun `oil falls back from the standard PID to Toyota mode 22 DIDs`() {
+        // The 2GR-FKS never answers 015C; these are the published requests that
+        // do carry the modelled oil temperature.
+        assertEquals("015C", TacomaPids.command(TacomaPids.OIL_CANDIDATES[0]))
+        assertEquals("221F5C", TacomaPids.command(TacomaPids.OIL_CANDIDATES[1]))
+        assertEquals("700", TacomaPids.OIL_CANDIDATES[1].header)
+        assertEquals("2210F6", TacomaPids.command(TacomaPids.OIL_CANDIDATES[2]))
+        assertEquals("700", TacomaPids.OIL_CANDIDATES[2].header)
+    }
+
+    @Test
+    fun `every oil candidate decodes the same A minus 40 byte`() {
+        // 0x78 = 120 -> 80 °C -> 176 °F, whichever request produced it.
+        val bytes = byteArrayOf(0x78)
+        assertEquals(176f, TacomaPids.decode(TacomaPids.OIL, bytes)!!, 0.01f)
+        for (def in TacomaPids.OIL_CANDIDATES) {
+            assertEquals(176f, TacomaPids.decode(def, bytes)!!, 0.01f)
+        }
+    }
+
+    @Test
     fun `1627 default still decodes`() {
         val bytes = byteArrayOf(0x0A, 0x1C)
         assertEquals(

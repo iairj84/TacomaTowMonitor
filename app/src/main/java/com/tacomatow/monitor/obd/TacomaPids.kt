@@ -9,9 +9,9 @@ package com.tacomatow.monitor.obd
  * equation (A*459/255)+(B*1.6/255)-40 in °F.
  *
  * Standard engine PIDs (coolant 0105, oil 015C, rpm 010C, speed 010D)
- * follow SAE J1979. 015C only answers if the ECU supports oil temp —
- * the 2GR-FKS commonly does NOT, so the app marks it Unsupported
- * instead of showing junk.
+ * follow SAE J1979. 015C only answers if the ECU supports oil temp — the
+ * 2GR-FKS does NOT (its oil temperature is modelled; there is no sender), so
+ * the poll loop falls back to the Toyota Mode 22 DIDs in [OIL_CANDIDATES].
  */
 data class PidDef(
     val id: String,
@@ -70,6 +70,23 @@ object TacomaPids {
         warnF = 250f,
         critF = 270f,
     )
+    /**
+     * Ways the truck exposes engine oil temperature, best first.
+     *
+     * 015C is the standard PID and the cheapest request, but the 2GR-FKS PCM
+     * does not answer it. Toyota's own diagnostic data still carries the modelled
+     * value at 11-bit header 700 (the PCM): OBDb's Tacoma signal set reads it from
+     * Mode 22 DID 0x1F5C for the 2013-2023 trucks, and ScanGauge's published
+     * 2016+ 3.5L X-Gauge reads 0x10F6 the same way. Both put the temperature in
+     * the first byte after the echo as A-40 °C, so one decode covers all three;
+     * the loop walks this list when a candidate goes silent.
+     */
+    val OIL_CANDIDATES = listOf(
+        OIL,
+        OIL.copy(mode = "22", pid = "1F5C", header = "700"),
+        OIL.copy(mode = "22", pid = "10F6", header = "700"),
+    )
+
     val RPM = PidDef(id = "rpm", label = "RPM", mode = "01", pid = "0C", unit = "rpm")
     val SPEED = PidDef(id = "speed", label = "Speed", mode = "01", pid = "0D", unit = "mph")
 

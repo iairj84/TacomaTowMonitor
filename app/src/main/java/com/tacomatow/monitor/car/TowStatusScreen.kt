@@ -98,7 +98,7 @@ class TowStatusScreen(carContext: CarContext) : Screen(carContext) {
     private fun statusLine(status: String?): String = when (status) {
         "CRIT" -> "CRITICAL — back off / stop and cool"
         "WARN" -> "Hot — ease off, watch the climb"
-        "NO DATA" -> "ECU reports no data (oil is often unsupported)"
+        "NO DATA" -> "ECU reports no data"
         else -> "OK"
     }
 
