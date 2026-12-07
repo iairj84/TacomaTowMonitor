@@ -140,14 +140,22 @@ and the app never appears. `pm set-installer` cannot repair it on Android
 1. Install **KingInstaller** (free):
    <https://github.com/fcaronte/KingInstaller>.
 2. Install the APK **through KingInstaller**, classic method first, no
-   switches. If the record still comes out wrong, install **Shizuku** (free)
+   switches. If the app is already on the phone from the DHU loop (`adb
+   install`), **uninstall it first**: an update does not rewrite
+   `installerPackageName`, so the record stays `com.android.shell` and Android
+   Auto keeps hiding the app. Uninstalling also clears the saved adapter and
+   thresholds. If the record still comes out wrong, install **Shizuku** (free)
    and use KingInstaller's Shizuku method. On OnePlus/OPPO/Realme also enable
    *Disable permission monitoring* in developer options, or the privileged
    install silently falls back to the wrong record.
-3. Check both fields:
-   `adb shell dumpsys package com.tacomatow.monitor.debug | grep -E "installerPackageName|initiatingPackageName"`
-4. Android Auto → **Customize launcher** now lists *Tacoma Tow Temps*. That
-   is the proof, and it needs no car.
+3. Check both fields — KingInstaller's **Check and Reinstall App** shows them
+   on the phone as *Initiating Installer* and *Installing Installer* — or from
+   a PC: `adb shell dumpsys package com.tacomatow.monitor.debug | grep -E
+   "installerPackageName|initiatingPackageName"`.
+4. Force-stop Android Auto so it rebuilds its app list (`adb shell am
+   force-stop com.google.android.projection.gearhead`), then Android Auto →
+   **Customize launcher**: *Tacoma Tow Temps* is listed. That is the proof,
+   and it needs no car.
 5. Plug into the truck and open it. It starts the OBD loop itself, so the
    phone can stay in your pocket. **The first time, open the phone app once and
    tap Allow** on the Bluetooth prompt — the head unit cannot ask for you, and
@@ -223,6 +231,13 @@ policy and outside this codebase.
 - **AA icon missing in the car:** `unknown sources` never helps here. Check the
   install record (`dumpsys package … | grep installer`) reads Play Store /
   Package Installer, then reinstall with KingInstaller. Verify in the DHU first.
+- **Installed with KingInstaller and still no entry in Android Auto:** the usual
+  cause is installing *over* the `adb` build the DHU loop leaves behind. An
+  update keeps the old `installerPackageName` (`com.android.shell`), so only the
+  initiator ends up right and Android Auto still denies the package. Uninstall,
+  install once more with KingInstaller, force-stop Android Auto, then look in
+  **Customize launcher**. `adb logcat | grep CAR.VALIDATOR` prints the actual
+  reason (`Package DENIED; …`).
 - **Poll slow:** normal — ~120 ms between PIDs + 600 ms sweep pause to keep
   the ELM bus stable with header flips.
 
