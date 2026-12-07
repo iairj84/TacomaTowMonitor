@@ -38,6 +38,12 @@ Unit tests: JUnit 4.13.2, incl. transcript replay (`ReplayTransport`).
 - Before putting a web tool online → security-review.
 - Commits → git-commit. Docs work → documentation-writer.
 
+## Output style
+- ADHD mode is on for this project (`i-have-adhd` skill): lead with the next
+  action, number multi-step work, restate current state each turn, cap visible
+  lists at 5, give concrete time estimates, no preamble or closing pleasantries.
+  It stays on until the owner says "stop adhd mode" or "normal mode".
+
 ## Working rules
 - Small focused changes; single-purpose PRs; split bundled refactors.
 - Run tests or build before saying done; state what ran on what truck/adapter.

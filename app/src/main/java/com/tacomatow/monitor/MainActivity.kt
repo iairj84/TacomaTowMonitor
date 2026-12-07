@@ -219,8 +219,6 @@ class MainActivity : ComponentActivity() {
         // of connecting to the truck, so it degrades to a quiet line of text.
         var update by remember { mutableStateOf<com.tacomatow.monitor.update.AppRelease?>(null) }
         var updateMsg by remember { mutableStateOf<String?>(null) }
-        var downloading by remember { mutableStateOf(false) }
-        var downloaded by remember { mutableStateOf<java.io.File?>(null) }
         LaunchedEffect(Unit) {
             when (val r = com.tacomatow.monitor.update.UpdateChecker.check(BuildConfig.VERSION_NAME)) {
                 is com.tacomatow.monitor.update.CheckResult.Available -> update = r.release
@@ -253,26 +251,19 @@ class MainActivity : ComponentActivity() {
                     UpdateBanner(
                         release = rel,
                         notes = rel.notes,
-                        downloading = downloading,
-                        downloaded = downloaded != null,
-                        onDownload = {
-                            downloading = true
-                            updateMsg = null
-                            scope.launch {
-                                try {
-                                    downloaded = com.tacomatow.monitor.update.UpdateChecker
-                                        .download(this@MainActivity, rel)
-                                } catch (e: Exception) {
-                                    updateMsg = e.message ?: "Download failed."
-                                }
-                                downloading = false
-                            }
-                        },
-                        onInstall = {
-                            downloaded?.let {
-                                com.tacomatow.monitor.update.UpdateChecker
-                                    .install(this@MainActivity, it)
-                            }
+                        onOpenRelease = {
+                            // Not an installer at all: an install from here
+                            // writes the wrong install record and the gauge
+                            // screen vanishes from the head unit. The release
+                            // APK is installed with KingInstaller.
+                            startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(
+                                        "https://github.com/iairj84/TacomaTowMonitor/releases/latest",
+                                    ),
+                                ),
+                            )
                         },
                         onDismiss = { update = null },
                     )
@@ -1387,10 +1378,7 @@ class MainActivity : ComponentActivity() {
     private fun UpdateBanner(
         release: com.tacomatow.monitor.update.AppRelease,
         notes: String,
-        downloading: Boolean,
-        downloaded: Boolean,
-        onDownload: () -> Unit,
-        onInstall: () -> Unit,
+        onOpenRelease: () -> Unit,
         onDismiss: () -> Unit,
     ) {
         val palette = LocalTowPalette.current
@@ -1420,17 +1408,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "Install it with KingInstaller, or the car screen disappears.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = if (downloaded) onInstall else onDownload, enabled = !downloading) {
-                        Text(
-                            when {
-                                downloading -> "Downloading…"
-                                downloaded -> "Install"
-                                else -> "Download"
-                            },
-                        )
-                    }
-                    TextButton(onClick = onDismiss, enabled = !downloading) { Text("Later") }
+                    Button(onClick = onOpenRelease) { Text("Release page") }
+                    TextButton(onClick = onDismiss) { Text("Later") }
                 }
             }
         }

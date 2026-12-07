@@ -1,5 +1,85 @@
 # Notes
 
+## 2026-12-07 — Projection gauges built
+
+What shipped: `car/projection/` — `TowGaugeActivity` (a legacy `CarActivity`)
+drawing `TowGaugeView` from `GaugeLayout`, plus `TowProjectionService` with
+`CATEGORY_PROJECTION`/`CATEGORY_PROJECTION_OEM`, in the same APK as the
+template pane.
+
+Things learned doing it:
+- The vendored `aauto.aar` (2018) does not compile under aapt2 as published:
+  its `res/values/ids.xml` is apktool output (`<item type="id" name="x">false</item>`),
+  which AGP rejects in `mergeDebugResources`. Repacked with the 14 ids as
+  self-closing `<item/>`, everything else untouched. Worth remembering before
+  blaming anything else for that failure.
+- The AAR also bundles the AA-internal `com.google.android.gms.car.*` classes
+  and carries no transitive dependencies, which is exactly why it is a local
+  file rather than the JitPack coordinate (that POM pulls pre-AndroidX
+  `com.android.support:*:21.0.3`).
+- `Paint.ascent()`/`descent()` are API 29; the draw code uses
+  `paint.fontMetrics` so the screen still works on minSdk 26.
+- Descriptor declared twice on purpose: `com.google.android.gms.car.application`
+  (what AA reads for every type) and the repo's original
+  `androidx.car.app.metadata`. Both point at `@xml/automotive_app_desc`.
+- Live on plug-in (owner's choice): the activity starts
+  `ObdForegroundService` and reconnects the remembered adapter, using
+  `ble_chan_<mac>` to stay on BLE. It never stops the service afterwards — a
+  foreground poll with an alarm is what Tow mode is, and killing it on
+  unplug would be the wrong default. A refused foreground start is logged and
+  leaves the screen on the "open the phone app" state.
+- The `car_started_loop` flag went before release: the activity never stops the
+  service, so nothing read it. The design doc's "only stop what we started"
+  rule (§13) is now satisfied by the activity not stopping anything at all.
+- The updater only reports. `check()` reads the latest release and the card
+  offers the release page; `download()`, `install()`, `parseSha256()` and
+  `sha256Hex()` are gone with the three hash tests, `REQUEST_INSTALL_PACKAGES`
+  is gone from the manifest, and `@xml/update_paths` no longer exposes
+  `cache/updates`. The `FileProvider` stays because `CustomizeActivity` shares
+  the mapping export through the same authority.
+- The gauge activity runs in this app's own process, checked in
+  `app/libs/aauto.aar` rather than assumed. `CarActivityService` builds a
+  `CarActivityServiceProxy` through `DynamicApiFactory` and calls
+  `proxy.onCreate(this, this)` with the live `Service` and callbacks; the proxy
+  then instantiates the `HostedCarActivity` class it is handed and reads
+  `CarActivityHost.getWindow()`/`setContentView()`. Live objects cannot cross a
+  process boundary, so the views, `ObdHolder` and `ObdForegroundService` are all
+  ours and share one ELM327 session. The base is a `ContextWrapper`, not an
+  `Activity`, so the screen must stay on context APIs — no `Activity`-only
+  calls such as results, `window`, or `runOnUiThread`.
+
+Verified: `./gradlew assembleDebug` and `./gradlew testDebugUnitTest` pass
+(0.9.36 / 89), including 10 `GaugeLayoutTest` cases and the updater's
+version-comparison tests. **Not** verified: the DHU render and the truck — no
+head unit was driven this session, so the screen has been compiled and
+unit-tested, not seen. The in-process answer above comes from the AAR's own
+bytecode; it was not confirmed on a live head unit either.
+
+## 2026-12-07 — Why the car screen needs a projection build
+
+Why: the IOT `PaneTemplate` never appears in the truck. The gate is not the
+category or the "Unknown sources" switch — it is the install record, and
+templates are excluded from that switch entirely.
+
+Decisions (design: `docs/superpowers/specs/2026-12-07-android-auto-projection-design.md`):
+- AA validates a custom-UI app as type PROJECTION, found via services with
+  `android.intent.action.MAIN` + `CATEGORY_PROJECTION_OEM`. "Unknown sources"
+  admits MEDIA/NAV/SMS/NOTIFICATION/SERVICE/OEM/native only, so it can never
+  help a TEMPLATE or PROJECTION app.
+- What decides it is `initiatingPackageName == com.google.android.packageinstaller`
+  with `installerPackageName == com.android.vending`. KingInstaller (free)
+  writes exactly that; a plain sideload, a file-manager tap, or our own
+  self-updater writes the wrong initiator and the app stays invisible.
+- Chosen route: keep the template pane, add a legacy `CarActivityService`
+  (2018 `aauto.aar` SDK) that draws the four tow gauges on a Canvas, one APK,
+  installed through KingInstaller. No Play account ($25), no AAWireless, no
+  root — the owner ruled out spending money on a pet project.
+- The self-updater must stop installing APKs and point at the release page
+  instead, otherwise every update erases the install record.
+- Consequence recorded for the README: its "sideloading never unlocks AA"
+  claim is wrong as written, and DHU remains the free way to test rendering
+  before touching the truck.
+
 ## 2026-11-17 — Dashboard visual pass
 
 Why: the phone dashboard read as a generic Material card kit — every section

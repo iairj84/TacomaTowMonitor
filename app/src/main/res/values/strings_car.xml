@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Head-unit name for the projection service (the gauge screen). -->
+    <string name="car_service_name">Tacoma Tow Temps</string>
+</resources>

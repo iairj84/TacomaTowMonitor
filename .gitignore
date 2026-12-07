@@ -15,3 +15,6 @@ build.log
 
 # Release APKs are uploaded to GitHub releases, not tracked.
 TacomaTowMonitor-v*-debug.apk
+
+# Kotlin build session dir (Gradle/Kotlin tooling)
+.kotlin/

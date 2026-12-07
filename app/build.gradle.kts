@@ -12,8 +12,8 @@ android {
         applicationId = "com.tacomatow.monitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 88
-        versionName = "0.9.35"
+        versionCode = 89
+        versionName = "0.9.36"
 
         // Required by the Car App Library host.
         manifestPlaceholders["carAppMinCarApiLevel"] = "1"
@@ -66,6 +66,12 @@ dependencies {
     // NOTE: this does NOT give us custom gauges on AA. We get List/Pane/Grid
     // rows only. See car/TacomaCarAppService.kt + README "Android Auto" section.
     implementation("androidx.car.app:app:1.7.0")
+
+    // Legacy projection SDK (2018) — the only way to draw our own gauges on the
+    // head unit; CarActivityService/CarActivity, see car/projection/. A local
+    // file on purpose: JitPack's POM for this artifact pulls pre-AndroidX
+    // com.android.support:*:21.0.3 into the build.
+    implementation(files("libs/aauto.aar"))
 
     // Test-only: the write refusal policy is pure and must stay tested. Not shipped.
     testImplementation("junit:junit:4.13.2")

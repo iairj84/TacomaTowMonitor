@@ -13,8 +13,9 @@ ship it by default.
   Veepeak BLE and clones — which have no classic socket at all).
   Auto init (`ATZ E0 L0 S0 H1 SP0`), per-PID header switching.
 - **Tow-trip CSV logging** to app files (`tow-logs/`), one file per trip.
-- **Android Auto head-unit screen** with the same 4 temps as slow-refresh
-  text rows — with honest limits (below). Full gauges stay on the phone.
+- **Android Auto gauge screen** with the same 4 temps drawn as tiles with
+  threshold bands, plus a template pane for developer head units —
+  installation is unusual and documented below.
 - **Self-healing bus watchdog.** A dongle that holds the link open but stops
   answering the truck — the cheap-clone wedge, where `AT I` still replies and
   every vehicle request returns `NO DATA` — is reset in place: a warm start
@@ -88,29 +89,74 @@ Android Studio is at `C:/dev/android-studio`.
 If the app was NOT built on this machine yet there is no APK checked in —
 open in Studio and Run; that produces the APK.
 
-## Android Auto — honest limits (please read)
+## Android Auto — what actually appears in the truck (please read)
 
-A continuously-updating custom gauge dashboard is **not a supported
-Android Auto experience**. The Car App Library offers Navigation / POI /
-IoT / Weather + host-rendered List/Pane/Grid templates — there is no
-vehicle-health / OBD / custom-canvas category, and sideloading does not
-unlock one. `unknown sources` explicitly does not apply to car-app-library
-apps; distribution is via Play review or internal test tracks.
+Two car entry points ship in one APK, and only one of them can appear on a
+real head unit:
 
-What this project does about that:
-- `TacomaCarAppService` declares the closest supported category (**IOT**,
-  framed as "connected-dongle readout") and renders one `PaneTemplate`
-  with the 4 temps, refreshed at **5 s** via `invalidate()`.
-- Expect **Play review to reject** a public listing. For *your* truck, use
-  **internal app sharing / an internal test track** and the **Desktop Head
-  Unit (DHU)** for development.
-- Mount the phone for real gauges; treat the car screen as a slow
-  at-a-glance readout.
+- **The gauge screen** (`car/projection/`) draws the four tow temps itself,
+  on a Canvas, as a *projection* app. This is the one that works in the
+  truck.
+- **The template pane** (`car/TowStatusScreen.kt`) is a host-rendered
+  `PaneTemplate` with the same numbers as text rows. Android Auto only
+  admits it on a *developer* head unit such as the Desktop Head Unit —
+  never on the truck.
 
-**DHU test:** install the debug APK on the phone, start the DHU
-(`C:/dev` SDK → `extras` if present, else Studio's DHU launcher),
-`adb forward tcp:5277 tcp:5277`, open the app on the phone once
-(so the OBD loop runs), then find *Tacoma Tow Monitor* in the DHU.
+### Why the "Unknown sources" switch does nothing
+
+Android Auto classifies every car component by type, and that developer
+switch only admits MEDIA, NAVIGATION (legacy), NOTIFICATION, SMS, SERVICE,
+OEM and native apps. It excludes **TEMPLATE** and **PROJECTION**. The pane
+is TEMPLATE and the gauge screen is PROJECTION, so the switch changes
+nothing for either, however it is set.
+
+What Android Auto checks for a projection app is the **install record**:
+
+| Field | Must read |
+|---|---|
+| `initiatingPackageName` | `com.google.android.packageinstaller` |
+| `installerPackageName` | `com.android.vending` |
+
+`adb install`, a file manager tap, or this app installing its own update
+leaves the initiator as the shell (or Package Installer/Package Installer)
+and the app never appears. `pm set-installer` cannot repair it on Android
+13+.
+
+### Installing it, once
+
+1. Install **KingInstaller** (free):
+   <https://github.com/fcaronte/KingInstaller>.
+2. Install the APK **through KingInstaller**, classic method first, no
+   switches. If the record still comes out wrong, install **Shizuku** (free)
+   and use KingInstaller's Shizuku method. On OnePlus/OPPO/Realme also enable
+   *Disable permission monitoring* in developer options, or the privileged
+   install silently falls back to the wrong record.
+3. Check both fields:
+   `adb shell dumpsys package com.tacomatow.monitor.debug | grep -E "installerPackageName|initiatingPackageName"`
+4. Android Auto → **Customize launcher** now lists *Tacoma Tow Temps*. That
+   is the proof, and it needs no car.
+5. Plug into the truck and open it. It starts the OBD loop itself, so the
+   phone can stay in your pocket.
+
+### The update rule
+
+**Every update goes through KingInstaller.** Any other install path rewrites
+the record and the gauge screen disappears from the car. That is why the
+in-app updater only points at the release page: it downloads nothing and
+installs nothing, and you fetch that APK and install it with KingInstaller. If the app vanishes anyway (a phone-side reinstall, a cleaner
+app, a factory reset), re-check step 3 and reinstall the same way.
+
+Mount the phone when you want the full dashboard; the car screen is the
+glanceable version of the same four numbers.
+
+**DHU test (no install record needed):** the Desktop Head Unit counts as a
+developer head unit, so it skips the installer checks entirely. Install the
+debug APK normally (`./gradlew installDebug` or Android Studio), start the
+DHU (`C:/dev` SDK → `extras` if present, else Studio's DHU launcher),
+`adb forward tcp:5277 tcp:5277`, then open *Tacoma Tow Temps* in the DHU. The
+gauge screen starts the OBD loop itself; Demo mode in the phone app is the
+quickest way to see it move, and letting Demo stop is how the `stale` path
+shows up.
 If you want a pixel mirror of the phone instead, that's a separate
 screen-mirroring-app path (Fermata / Screen2Auto style), outside Play
 policy and outside this codebase.
@@ -135,8 +181,9 @@ policy and outside this codebase.
   trucks never supported these PIDs.
 - **Oil always NO DATA:** normal on the 2GR-FKS. The app keeps the row so you
   know it checked.
-- **AA icon missing in the car:** car-app-library apps only appear via proper
-  distribution (internal track) — not `unknown sources`. Verify in the DHU first.
+- **AA icon missing in the car:** `unknown sources` never helps here. Check the
+  install record (`dumpsys package … | grep installer`) reads Play Store /
+  Package Installer, then reinstall with KingInstaller. Verify in the DHU first.
 - **Poll slow:** normal — ~120 ms between PIDs + 600 ms sweep pause to keep
   the ELM bus stable with header flips.
 
@@ -148,6 +195,7 @@ app/.../obd/Elm327Client.kt    SPP socket, ATZ init, header flips, parsers
 app/.../obd/ObdRepository.kt   poll loop, WARN/CRIT, CSV logging, demo mode
 app/.../MainActivity.kt        phone dashboard (Compose) + BT picker
 app/.../car/                   AA service + 5 s Pane screen
+app/.../car/projection/        head-unit gauge screen (Canvas) + activity
 ```
 
 Tow safe. Watch the pan on long grades — that A/T will thank you.
@@ -156,12 +204,12 @@ Tow safe. Watch the pan on long grades — that A/T will thank you.
 
 On launch the app asks GitHub for the latest release of this repository and, if
 the tag is newer than the installed `versionName`, shows an **UPDATE AVAILABLE**
-card with a Download button. The APK is fetched into the app cache, its SHA-256
-is checked against the hash published in the release notes, and only a match is
-handed to the system installer via a `FileProvider` scoped to `cache/updates/`
-only; the first install from the app needs "install unknown apps" allowed for
-this app. A release with no hash in its notes, or bytes that do not match the
-hash, is deleted and never offered for install.
+card with one button: **Release page**. That is the whole updater. Nothing is
+downloaded into app storage and nothing is installed from inside the app,
+because an install from here writes the wrong install record and the gauge
+screen disappears from the head unit — you fetch the APK from the release and
+install it with KingInstaller. A release with no `.apk` asset is reported as a
+failed check instead of sending you to a page with nothing to install.
 
 This reads the public GitHub API, so **the repository has to be public** for the
 check to work. On a private repository the API answers `404` and the app says so
@@ -221,7 +269,8 @@ finishing the work, not an optional extra. Every user-visible change ships:
    a release asset, never a file in the tree.
 5. Commit with a message that says why it changed, then `git push origin main`.
 6. `gh release create vX.Y.Z --title "vX.Y.Z — <one line>" --target main` with
-   notes and the APK attached; include the APK's SHA-256 in the notes.
+   notes and the APK attached; include the APK's SHA-256 in the notes so the
+   download can be checked by hand (`sha256sum`), since the app no longer does it.
 7. Verify the exact endpoint the app calls:
    `curl -s https://api.github.com/repos/iairj84/TacomaTowMonitor/releases/latest`
    must return the new tag **and** an `.apk` asset. A release without an asset is
@@ -298,6 +347,10 @@ id suffix, so they install alongside a release build without clobbering it.
 MIT — see [LICENSE](LICENSE). Do what you like with it, keep the notice.
 
 Bundled libraries are AndroidX/Compose and the Car App Library, all Apache-2.0.
+The car gauge screen additionally links `app/libs/aauto.aar`, a 2018 copy of the
+unofficial Android Auto projection SDK, kept as a local file with one resource
+file patched so modern AGP can compile it; it is not a remote dependency and
+nothing in it talks to the network.
 
 This project is not affiliated with Toyota, Elm Electronics or any adapter
 vendor. The current build only reads standard and manufacturer diagnostic data — it sends no write

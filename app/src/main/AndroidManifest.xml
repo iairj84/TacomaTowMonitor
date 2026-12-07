@@ -18,8 +18,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Side-loaded self-updates: hand a downloaded APK to the system installer. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
     <!-- We support phones without a car head unit; AA is optional. -->
@@ -81,11 +79,36 @@
                 android:value="${carAppMinCarApiLevel}" />
         </service>
 
+        <!-- The descriptor Android Auto reads for every app type, template and
+             projection alike. The androidx.car.app.metadata entry below is the
+             name the Car App Library documents; both are declared pointing at
+             the same resource so neither host-side lookup can miss. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <meta-data
             android:name="androidx.car.app.metadata"
             android:resource="@xml/automotive_app_desc" />
 
-        <!-- Grants the installer read access to the downloaded update only. -->
+        <!-- ======== Android Auto projection (our own drawn gauges) ========
+             Android Auto builds its custom-UI list from services with
+             action MAIN + CATEGORY_PROJECTION_OEM and validates them as type
+             PROJECTION. That type is NOT admitted by "Unknown sources"; it
+             passes only when the install record says the Play Store installed
+             us (KingInstaller) or on a developer head unit. See README. -->
+        <service
+            android:name=".car.projection.TowProjectionService"
+            android:exported="true"
+            android:label="@string/car_service_name"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.google.android.gms.car.category.CATEGORY_PROJECTION" />
+                <category android:name="com.google.android.gms.car.category.CATEGORY_PROJECTION_OEM" />
+            </intent-filter>
+        </service>
+
+        <!-- Shares the mapping export (CustomizeActivity). Nothing else is exposed. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"
