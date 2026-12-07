@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -135,6 +136,32 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) btPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /**
+     * Re-asks for Bluetooth alone: Tow mode has no use for the notification
+     * permission, and asking for it here reads as the wrong prompt.
+     */
+    private fun requestBluetoothPermission() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val missing = listOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN,
+        ).filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) btPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /** The permission a `connectedDevice` tow service needs on this API level. */
+    private fun hasBluetoothPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= 31) {
+            Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            Manifest.permission.BLUETOOTH
+        }
+        return ContextCompat.checkSelfPermission(this, permission) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     /** Remembered adapter so the app can reconnect without a picker. */
@@ -346,6 +373,29 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(14.dp))
                 ActionRow(
                     state = state,
+                    onStartTowMode = {
+                        // Without Bluetooth the service refuses its foreground
+                        // slot and stops itself (it used to crash the process),
+                        // so the button has to say what is missing rather than
+                        // look like it did nothing.
+                        if (hasBluetoothPermission()) {
+                            startForegroundService(
+                                Intent(this@MainActivity, ObdForegroundService::class.java),
+                            )
+                            connectMsg = null
+                        } else {
+                            connectMsg = "Tow mode needs Bluetooth. Allow it when the prompt " +
+                                "appears, or open Settings → Apps → Tacoma Tow Monitor → " +
+                                "Permissions and allow Nearby devices."
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Tow mode needs Bluetooth permission to keep reading with " +
+                                    "the screen off.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            requestBluetoothPermission()
+                        }
+                    },
                     onToggleLogging = { ObdHolder.repository.toggleLogging() != null },
                     onTripSummary = { tripSummary = it },
                 )
@@ -599,6 +649,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ActionRow(
         state: ObdUiState,
+        onStartTowMode: () -> Unit,
         /** True when logging just started, false when it just stopped. */
         onToggleLogging: () -> Boolean,
         onTripSummary: (TripSummary?) -> Unit,
@@ -610,9 +661,7 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
-                onClick = {
-                    startForegroundService(Intent(this@MainActivity, ObdForegroundService::class.java))
-                },
+                onClick = onStartTowMode,
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Filled.Sync, contentDescription = null, Modifier.size(18.dp))

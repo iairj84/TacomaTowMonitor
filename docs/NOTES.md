@@ -42,7 +42,9 @@ Things learned doing it:
   guards — the screen checks `bluetoothAllowed()` before starting anything, and
   `promote()` catches the refusal, stops itself and reports false so `onCreate`
   returns instead of throwing. Nothing about the install record was involved:
-  AA had already admitted the app.
+  AA had already admitted the app. The phone's **Tow mode** button got the same
+  check on the way in: with no permission it now names what is missing and
+  re-asks, instead of starting a service that either crashes or gives up.
 - The updater only reports. `check()` reads the latest release and the card
   offers the release page; `download()`, `install()`, `parseSha256()` and
   `sha256Hex()` are gone with the three hash tests, `REQUEST_INSTALL_PACKAGES`
